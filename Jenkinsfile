@@ -3,14 +3,13 @@
 pipeline {
     agent any
     
-    tools {
-        maven 'maven-version'
-    }
-    
     environment {
-        // Centralized configuration for easy updates
+        // Centralized configuration
         DOCKER_REPO = 'kayvan/node-app'
         EC2_HOST    = '54.167.17.193'
+        
+        // Use Jenkins Build Number as the Image Tag for Node.js apps
+        IMAGE_TAG   = "${env.BUILD_NUMBER}" 
     }
 
     stages {
@@ -21,40 +20,20 @@ pipeline {
             }
         }
 
-        stage("Increment Version") {
-            steps {
-                script {
-                    echo 'Incrementing the bugfix version of the application...'
-                    sh 'mvn build-helper:parse-version versions:set \
-                        -DnewVersion=\\\${parsedVersion.majorVersion}.\\\${parsedVersion.minorVersion}.\\\${parsedVersion.nextIncrementalVersion} \
-                        versions:commit'
-      
-                    def version = sh script: 'mvn help:evaluate -Dexpression=project.version -q -DforceStdout', returnStdout: true
-                    // Trim whitespace just in case Maven outputs it
-                    env.IMAGE_TAG = "${version.trim()}-${BUILD_NUMBER}"
-                }
-            }
-        }
-
-        stage("Build Application JAR") {
-            steps {
-                script {
-                    echo "Building the application..."
-                    sh 'mvn clean package'
-                }
-            }
-        }
+        // NOTE: Removed "Increment Version" and "Build Application JAR" 
+        // because this is a Node.js project without a pom.xml.
 
         stage("Build and Publish Docker Image") {
             steps {
                 script {
                     withCredentials([usernamePassword(credentialsId: 'DockerHub', usernameVariable: 'DOCKER_HUB_USERNAME', passwordVariable: 'DOCKER_HUB_PASSWORD')]) {
                         echo "Building the docker image..."
-                        sh "docker build -t ${DOCKER_REPO}:devops-bootcamp-java-maven-app-${IMAGE_TAG} ."
+                        // Builds image as: kayvan/node-app:1
+                        sh "docker build -t ${DOCKER_REPO}:${IMAGE_TAG} ."
                         
                         echo "Publishing the docker image..."
                         sh "echo \$DOCKER_HUB_PASSWORD | docker login -u \$DOCKER_HUB_USERNAME --password-stdin"
-                        sh "docker push ${DOCKER_REPO}:devops-bootcamp-java-maven-app-${IMAGE_TAG}"
+                        sh "docker push ${DOCKER_REPO}:${IMAGE_TAG}"
                     }
                 }
             }
@@ -73,22 +52,6 @@ pipeline {
             }
         }
 
-        stage('Commit Version Update') {
-            steps {
-                script {
-                    withCredentials([usernamePassword(credentialsId: 'GitHub', usernameVariable: 'USERNAME', passwordVariable: 'PASSWORD')]) {
-                        // Use dynamic branch (usually env.GIT_BRANCH) instead of hardcoded branch
-                        sh "git remote set-url origin https://\${USERNAME}:\${PASSWORD}@github.com/fsiegrist/devops-bootcamp-java-maven-app.git"
-                        sh 'git add pom.xml' // Only add the pom.xml to avoid committing build artifacts
-                        
-                        // CRITICAL FIX: [skip ci] prevents infinite build loops
-                        sh 'git commit -m "jenkins: version bump [skip ci]"'
-                        
-                        // Pushing back to the branch that triggered the build
-                        sh "git push origin HEAD:feature/docker-compose" 
-                    }
-                }
-            }
-        }
+        // NOTE: Removed "Commit Version Update" because there is no pom.xml to update.
     }   
 }
